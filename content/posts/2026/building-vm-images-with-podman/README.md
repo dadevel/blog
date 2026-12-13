@@ -7,8 +7,8 @@ draft: false
 ---
 
 Are you annoyed by Packer and Ansible?
-In this blog post I will show how easily a [Dockerfile](https://docs.docker.com/reference/dockerfile/) can be turned into a bootable disk image.
-Most of the overhead of Packer and Ansible is suddenly gone.
+In this blog post, I will show how easily they can be replaced by a [Dockerfile](https://docs.docker.com/reference/dockerfile/) and a short shell script.
+Suddenly, most of the overhead is gone.
 And you get layer caching for free on top.
 
 ## Prerequisites
@@ -16,14 +16,14 @@ And you get layer caching for free on top.
 Throughout this post I use Arch Linux, both as the build host and inside the image, but the idea itself is distro-agnostic.
 To install the required packages on Arch, run:
 
-```bash
-sudo pacman -S --needed podman gptfdisk dosfstools
-```
+~~~ bash
+sudo pacman -S podman gptfdisk dosfstools
+~~~
 
 ## The Dockerfile
 
-First of all, the Dockerfile is completely ordinary.
-The only unusual requirement is that a bootloader, kernel and initramfs end up in `/boot`.
+First of all, you define the contents of your future VM image in an ordinary Dockerfile.
+The only unusual requirement is that a bootloader, kernel and initramfs have to end up in `/boot`.
 
 ~~~ dockerfile
 FROM docker.io/library/archlinux:latest
@@ -56,15 +56,15 @@ EOF
 
 ## Building the container
 
-You can build the container image pretty much like you always do.
-Only `--squash-all` is important, because the next step expects an image with a single layer.
+Then, you can build the container image pretty much like you always do.
 
 ~~~ bash
-root_password=$(openssl passwd -6)
-podman build --squash-all --tag localhost/my-image --build-arg ROOT_PASSWORD="${root_password}" .
+pw=$(openssl passwd -6)
+podman build --squash-all --tag localhost/my-image --build-arg ROOT_PASSWORD="${pw}" .
 ~~~
 
-If you want to modify `/etc/resolv.conf` or `/etc/hosts` in the Dockerfile, you need to pass the options `--network host --dns none --no-hosts` to `podman build`.
+The option `--squash-all` is important, because the next step expects an image with a single layer.
+And in case you want to modify `/etc/resolv.conf` or `/etc/hosts` in the Dockerfile, you need to add the options `--network host --dns none --no-hosts` as well.
 
 ## Turning the container into a disk image
 
@@ -107,30 +107,32 @@ sudo losetup -d ${loop}
 rmdir ./mnt
 ~~~
 
-## Why does this even boot?
-
-You might have noticed that the kernel command line is basically empty and that we never touched `/etc/fstab`.
-Thanks to the [Discoverable Partitions Specification](https://uapi-group.org/specifications/specs/discoverable_partitions_specification/), neither is needed: Systemd finds the root partition by its type code `8304` and mounts the EFI partition to `/boot` automatically.  
-Furthermore, the bootloader is placed at `\EFI\BOOT\BOOTX64.EFI`, the path the UEFI firmware automatically falls back to, so no boot entry has to be registered.
-
 ## Testing the disk image
 
 Finally, you can boot the disk image in a VM.
-The OVMF path below is where Arch stores the firmware; other distros use different paths.
 
 ~~~ bash
-sudo pacman -S --needed qemu-system-x86 edk2-ovmf
+sudo pacman -S qemu-system-x86 edk2-ovmf
 qemu-system-x86_64 -enable-kvm -cpu host -m 4G -smp 4 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/x64/OVMF_CODE.4m.fd -drive file=./image.raw,format=raw,if=virtio -nic user,model=virtio-net-pci
 ~~~
 
+And tadaaa, it works :)
+
 ![Building and booting the image](build.png)
+
+## Why does this even boot?
+
+You might have noticed that the kernel command line is basically empty and that `/etc/fstab` wasn't touched at all.
+Thanks to the [Discoverable Partitions Specification](https://uapi-group.org/specifications/specs/discoverable_partitions_specification/), neither is needed: Systemd finds the root partition by its type code `8304` and mounts the EFI partition to `/boot` automatically.  
+Furthermore, the bootloader was placed in the EFI partition at `\EFI\BOOT\BOOTX64.EFI`.
+This is the path where the UEFI firmware automatically falls back to, so no boot entry has to be registered explicitly.
 
 ## Conclusion
 
-You can find the final script on [GitHub](https://gist.github.com/dadevel/1e3f8914df81523ade42f316a43c8cc0).
 With a few dozen shell commands you get a ready-to-use disk image.
 No Packer template and no Ansible playbook needed.
-A VM is never even booted during the build process.  
+A VM is never even booted during the build process.
+If you would like to try it yourself, you can find the final build script on [GitHub](https://gist.github.com/dadevel/1e3f8914df81523ade42f316a43c8cc0).  
 However, this is just a demonstration of the core idea.
 If you need something more complete, take a look at [bootc](https://github.com/bootc-dev/bootc) and [bootc-image-builder](https://github.com/osbuild/image-builder).
-They also turn container images into bootable disks and add atomic updates on top, but they require base images built specifically for bootc, while the simple approach above works with any ordinary container image.
+Bootc also turns container images into bootable disks and adds atomic updates on top, but it requires base images built specifically for it, while the simple approach described above works with any container image.
