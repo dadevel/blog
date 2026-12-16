@@ -11,5 +11,5 @@ dependencies = [
     "pillow>=13.0.0",
     "pygments>=2.21.0",
     "pymdown-extensions>=14.0",
-    "pyyaml>=6.0.4",
+    "pyyaml>=6.0.5",
 ]
