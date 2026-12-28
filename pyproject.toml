@@ -7,7 +7,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "jinja2>=3.1.6",
-    "markdown>=3.11.4",
+    "markdown>=3.11.5",
     "pillow>=13.0.0",
     "pygments>=2.21.1",
     "pymdown-extensions>=14.0.1",
